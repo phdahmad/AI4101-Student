@@ -11,7 +11,7 @@ import {
 } from '../src/crypto.js';
 import { dataDir, distDir, assertSeparate, readJson, writeJson, writeCsv, fail, argValue, today } from './lib.mjs';
 import { readTokens, appendLog, TOKEN_COLUMNS } from './tokens.mjs';
-import { loadData, studentView } from './build.mjs';
+import { loadData, studentView, teacherView } from './build.mjs';
 import { guard } from './guard.mjs';
 
 const data = dataDir();
@@ -49,6 +49,23 @@ const oldLoc = state.locators[id];
 fs.writeFileSync(path.join(dist, 'bundles', loc + '.bin'), bundle);
 if (oldLoc && oldLoc !== loc) fs.rmSync(path.join(dist, 'bundles', oldLoc + '.bin'), { force: true });
 
+// The instructor's bundle holds each student's key, so it is rebuilt with the new one.
+let teacherLocator = state.teacherLocator ?? null;
+if (loaded.teacher) {
+  const salt = fromHex(state.deploySalt);
+  const prepared = loaded.roster.map((s) => ({ s, view: studentView(data, loaded, s, state.built).view }));
+  const masters = new Map();
+  for (const p of prepared) masters.set(p.s.id, p.s.id === id ? master : await deriveMaster(p.s.id, loaded.tokens.get(p.s.id), salt, state.iterations));
+  const tview = teacherView(loaded, prepared, masters, state.built);
+  const tplain = packPayload(tview, []);
+  if (tplain.length >= state.padTo) fail('The instructor bundle is now larger than the padded size. Run a full build instead.');
+  const tm = await deriveMaster(loaded.teacher.id, loaded.teacher.token, salt, state.iterations);
+  const tloc = await locatorOf(tm);
+  fs.writeFileSync(path.join(dist, 'bundles', tloc + '.bin'), await encryptBundle(tm, tloc, packPayload(tview, [], state.padTo)));
+  if (teacherLocator && teacherLocator !== tloc) fs.rmSync(path.join(dist, 'bundles', teacherLocator + '.bin'), { force: true });
+  teacherLocator = tloc;
+}
+
 const problems = guard(dist, loaded.roster, { minIterations: state.iterations });
 if (problems.length) fail('Guard failed:\n  - ' + problems.join('\n  - '));
 
@@ -58,5 +75,6 @@ row.issued = today();
 writeCsv(path.join(data, 'tokens.csv'), rows, TOKEN_COLUMNS);
 appendLog(data, [{ date: today(), id, action: 'reissued', note: 'old code revoked' }]);
 state.locators[id] = loc;
+state.teacherLocator = teacherLocator;
 writeJson(statePath, state);
 console.log(`New code for ${id}: ${formatToken(t)}\nOnly this student's bundle changed. Publish to make the old code stop working.`);

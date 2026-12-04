@@ -16,6 +16,7 @@
 export const ITERATIONS = 600000;
 export const ALPHABET = '23456789ABCDEFGHJKMNPQRSTUVWXYZ'; // no 0/O, 1/I/L
 export const TOKEN_LEN = 12;
+export const TEACHER_TOKEN_LEN = 24; // the instructor's code opens every student's results, so it is twice as long
 export const MAGIC = new Uint8Array([0x41, 0x34, 0x31, 0x42]); // "A41B"
 export const VERSION = 1;
 export const HEADER_LEN = 4 + 1 + 16 + 12;
@@ -56,10 +57,11 @@ export function normalizeId(raw) {
   return /^\d{6,12}$/.test(s) ? s : null;
 }
 
-// Access codes: case-insensitive, dashes and spaces ignored.
+// Access codes: case-insensitive, dashes and spaces ignored. 12 characters for
+// a student, 24 for the instructor.
 export function normalizeToken(raw) {
   const s = String(raw ?? '').toUpperCase().replace(/[\s\-_.]/g, '');
-  if (s.length !== TOKEN_LEN) return null;
+  if (s.length !== TOKEN_LEN && s.length !== TEACHER_TOKEN_LEN) return null;
   for (const ch of s) if (!ALPHABET.includes(ch)) return null;
   return s;
 }
@@ -69,12 +71,12 @@ export function formatToken(t) {
 }
 
 // Unbiased random code (rejection sampling).
-export function generateToken() {
+export function generateToken(len = TOKEN_LEN) {
   const out = [];
   const limit = 256 - (256 % ALPHABET.length);
-  while (out.length < TOKEN_LEN) {
+  while (out.length < len) {
     for (const b of randomBytes(32)) {
-      if (b < limit && out.length < TOKEN_LEN) out.push(ALPHABET[b % ALPHABET.length]);
+      if (b < limit && out.length < len) out.push(ALPHABET[b % ALPHABET.length]);
     }
   }
   return out.join('');

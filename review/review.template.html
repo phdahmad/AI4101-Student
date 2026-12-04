@@ -214,9 +214,64 @@ const h = (tag, attrs = {}, ...kids) => {
 };
 const LEVELS = { clear: 'واضحة وسليمة غالباً', understandable: 'مفهومة مع أخطاء متكررة', hard_to_follow: 'يصعب فهمها في مواضع', arabic: 'كتب أغلب إجاباته بالعربية', blank: 'لم يكتب إجابات' };
 // Arabic text with English words or quoted English: isolate each Latin run so the order stays right.
+// Arabic text that quotes English, names (A, SMSA), options like (b) or
+// formulas like f(A) = 4 + 3 = 7: each such run is isolated left-to-right,
+// while labels such as "A: 14" isolate only the letter so the number reads
+// with the Arabic. Splits per line and per sentence; trims punctuation,
+// bullets, emoji and unmatched brackets off each run.
+const AR = /[؀-ۿݐ-ݿﭐ-﷿ﹰ-﻿«»]+/;
+const OPS = /[=+×÷<>≤≥→]/;
+const PAIRS = { '(': ')', '[': ']', '{': '}' };
+const EDGE = /[\s:.,;!?،؛*•·\-\p{Extended_Pictographic}️]/u;
+const LEAD = /^(?:[\s:.,;!?،؛*•·\p{Extended_Pictographic}\uFE0F\u200D]|-(?!\d))+/u;
+const TAIL = /(?:[\s:.,;!?،؛*•·\-\p{Extended_Pictographic}\uFE0F\u200D])+$/u;
+function core(s) {
+  // Trim spaces, punctuation, bullets and emoji from both ends, and brackets
+  // or quotes that are not matched inside the run.
+  let a = 0, b = s.length;
+  for (let k = 0; k < 8; k++) {
+    a += (s.slice(a, b).match(LEAD)?.[0].length ?? 0);
+    b -= (s.slice(a, b).match(TAIL)?.[0].length ?? 0);
+    const t = s.slice(a, b), c = t[0], e = t[t.length - 1];
+    if (!t) break;
+    if (PAIRS[c] && !t.includes(PAIRS[c])) { a++; continue; }
+    if (Object.values(PAIRS).includes(c)) { a++; continue; }               // a closer at the start
+    if (PAIRS[e]) { b--; continue; }                                         // an opener at the end
+    const opener = Object.keys(PAIRS).find((o) => PAIRS[o] === e);
+    if (opener && !t.includes(opener)) { b--; continue; }
+    if ((c === '"' || c === "'") && t.indexOf(c, 1) < 0) { a++; continue; }
+    if ((e === '"' || e === "'") && t.lastIndexOf(e, t.length - 2) < 0) { b--; continue; }
+    break;
+  }
+  return [a, b];
+}
+const isLtr = (t) => /[A-Za-z]/.test(t) || (OPS.test(t) && /\d/.test(t));
+function splitMixed(text) {
+  const out = [];
+  let ar = '';
+  const take = (piece) => {
+    // "القسم A: 14 من 16": isolate the label only, so the number stays with the Arabic.
+    const label = piece.match(/^([\s(]*)([A-Za-z][\w*]*)(\s*:\s*[\d.]+[\s)]*)$/);
+    if (label && !OPS.test(piece)) { out.push(ar + label[1], label[2]); ar = label[3]; return; }
+    const [a, b] = core(piece);
+    const mid = piece.slice(a, b);
+    if (b <= a || !isLtr(mid)) { ar += piece; return; }
+    out.push(ar + piece.slice(0, a), mid); ar = piece.slice(b);
+  };
+  for (const piece of String(text).split(new RegExp(`(${AR.source})`, 'u'))) {
+    if (!piece) continue;
+    if (AR.test(piece) || !isLtr(piece)) { ar += piece; continue; }
+    // One run per line and per sentence, so "agent. (b)" becomes two runs.
+    for (const part of piece.split(/(\n+|(?<=[.!?])\s+(?=[(\[A-Za-z0-9]))/)) {
+      if (!part) continue;
+      if (/^\s+$/.test(part) || !isLtr(part)) ar += part; else take(part);
+    }
+  }
+  out.push(ar);
+  return out;
+}
 function mixed(text) {
-  return String(text).split(/("[^"\u0600-\u06FF]*"|“[^”\u0600-\u06FF]*”|[A-Za-z][^\u0600-\u06FF"“”«»،؛]*[A-Za-z0-9.!?)'’])/)
-    .map((part, i) => (i % 2 ? h('bdi', { dir: 'ltr', lang: 'en' }, part) : part));
+  return splitMixed(text).map((part, i) => (i % 2 ? h('bdi', { dir: 'ltr', lang: 'en' }, part) : part));
 }
 const fmt = (n) => (Math.round(n * 100) / 100).toString();
 const en = (tag, attrs, ...kids) => h(tag, { ...attrs, class: ((attrs && attrs.class) || '') + ' en', dir: 'ltr', lang: 'en' }, ...kids);
