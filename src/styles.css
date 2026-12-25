@@ -425,3 +425,28 @@ th[aria-sort="descending"] .t-sort::after { content: " ▼"; font-size: .7em; co
 .t-alert li.t-open-row { display: grid; gap: 1px; }
 .t-alert li.t-open-row + li.t-open-row { margin-top: 8px; }
 .t-due { font-size: .84rem; }
+
+/* student pages opened from the dashboard: previous / next, jump to a student */
+.preview-text { flex: 1 1 260px; }
+.preview-tools { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+.preview-nav { display: inline-flex; align-items: center; gap: 4px; background: var(--surface); border: 1px solid var(--line); border-radius: 10px; padding: 2px; }
+.preview-step { display: inline-flex; align-items: center; gap: 4px; min-height: 34px; padding: 4px 10px; border: 0; border-radius: 8px;
+  background: none; color: var(--ink); font: inherit; font-weight: 600; cursor: pointer; }
+.preview-step:hover { background: var(--surface-2); }
+.preview-step .chev { stroke: currentColor; }
+[dir="rtl"] .preview-step .chev { transform: scaleX(-1); }
+.preview-pos { min-width: 56px; text-align: center; font-variant-numeric: tabular-nums; color: var(--muted); font-weight: 600; }
+.preview-jump { min-width: 0; width: 250px; min-height: 38px; font-weight: 400; }
+.preview-step:focus-visible, .preview-back:focus-visible, .t-view-btn:focus-visible, .t-browse:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+.t-namecell { display: flex; align-items: center; justify-content: space-between; gap: 10px; }
+.t-view-btn { flex: none; min-height: 30px; padding: 3px 10px; border: 1px solid var(--primary); border-radius: 8px; background: none;
+  color: var(--primary); font: inherit; font-size: .8rem; font-weight: 600; cursor: pointer; }
+.t-view-btn:hover { background: var(--primary); color: var(--on-primary); }
+.t-browse { min-height: 40px; padding: 6px 14px; border: 0; border-radius: 10px; background: var(--primary); color: var(--on-primary);
+  font: inherit; font-weight: 700; cursor: pointer; }
+.t-browse[disabled], .t-view-btn[disabled] { opacity: .6; cursor: progress; }
+@media (max-width: 560px) {
+  .preview-tools { width: 100%; }
+  .preview-jump { flex: 1 1 100%; width: auto; }
+  .t-view-btn { display: none; }
+}

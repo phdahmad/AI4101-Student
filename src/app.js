@@ -3,9 +3,9 @@
 import {
   ITERATIONS, normalizeId, normalizeToken, fromHex,
   deriveMaster, locatorOf, decryptBundle, unpackPayload,
-} from './crypto.js?v=12';
-import { createViewer } from './viewer.js?v=12';
-import { t, getLang, applyLang } from './i18n.js?v=12';
+} from './crypto.js?v=13';
+import { createViewer } from './viewer.js?v=13';
+import { t, getLang, applyLang } from './i18n.js?v=13';
 
 const IDLE_MS = 15 * 60 * 1000;
 const THEME_KEY = 'ai4101_portal_theme';
@@ -425,15 +425,36 @@ const studentTotal = (st) => {
 };
 const median = (xs) => { const s = [...xs].sort((a, b) => a - b), m = s.length >> 1; return s.length % 2 ? s[m] : (s[m - 1] + s[m]) / 2; };
 const tState = { q: '', lab: '', sort: 'name', dir: 1 };
+// The students in the order the dashboard table shows them (lab, search and sort applied):
+// Previous / Next on a student's page walk this list.
+let tOrder = [];
 
 function previewBanner() {
-  if (!session?.preview) return [];
+  if (!session?.preview || !teacher) return [];
+  const list = tOrder.length ? tOrder : teacher.data.students;
+  const k = list.findIndex((s) => s.id === session.data.student.id);
+  // Moving to another student keeps the same item open, so one assessment can be read student after student.
+  const goTo = (st) => { if (st && st.id !== session.data.student.id) openAsStudent(st, null, { itemId: current.view === 'item' ? current.id : null, replace: true }); };
+  const step = (d) => goTo(list[((k < 0 ? 0 : k) + d + list.length) % list.length]);
+  const dl = 'tStudentList';
+  const jump = h('input', { type: 'search', class: 't-search preview-jump', list: dl, placeholder: tc('pick'), 'aria-label': tc('pick'), autocomplete: 'off',
+    onchange: (e) => {
+      const v = e.target.value.trim(), id = (v.match(/\d{6,}/) ?? [])[0];
+      const st = list.find((s) => s.id === id) ?? list.find((s) => v && s.name.includes(v));
+      if (st) goTo(st); else e.target.select();
+    } });
   return [h('div', { class: 'preview-banner', role: 'status' },
-    h('span', {}, tc('banner')),
-    h('button', { type: 'button', class: 'preview-back', onclick: () => backToTeacher() }, svg('M15 5l-7 7 7 7', 'chev'), tc('back')))];
+    h('span', { class: 'preview-text' }, tc('banner')),
+    h('div', { class: 'preview-tools' },
+      h('div', { class: 'preview-nav' },
+        h('button', { type: 'button', class: 'preview-step', onclick: () => step(-1) }, svg('M15 5l-7 7 7 7', 'chev'), h('span', {}, tc('prev'))),
+        h('span', { class: 'preview-pos' }, h('bdi', { dir: 'ltr' }, k < 0 ? `${list.length}` : `${k + 1} / ${list.length}`)),
+        h('button', { type: 'button', class: 'preview-step', onclick: () => step(1) }, h('span', {}, tc('next')), svg('M9 5l7 7-7 7', 'chev'))),
+      jump, h('datalist', { id: dl }, ...list.map((s) => h('option', { value: `${s.id} · ${s.name}` }))),
+      h('button', { type: 'button', class: 'preview-back', onclick: () => backToTeacher() }, svg('M15 5l-7 7 7 7', 'chev'), tc('back'))))];
 }
 
-async function openAsStudent(st, button) {
+async function openAsStudent(st, button, opts = {}) {
   if (button) { button.disabled = true; button.dataset.label = button.textContent; button.textContent = tc('opening'); }
   try {
     const master = fromHex(st.master);
@@ -444,10 +465,19 @@ async function openAsStudent(st, button) {
     master.fill(0);
     const { data, blobs } = unpackPayload(plain);
     if (data.student?.id !== st.id) throw new Error();
+    if (session && session !== teacher) for (const u of session.urls.values()) URL.revokeObjectURL(u);
+    if (viewer.isOpen()) viewer.hide();
     session = { data, blobs, urls: new Map(), preview: true };
     renderHome();
-    history.pushState({ view: 'home' }, '');
+    if (opts.replace) history.replaceState({ view: 'home' }, ''); else history.pushState({ view: 'home' }, '');
     show('home');
+    if (opts.itemId && data.items.some((i) => i.id === opts.itemId)) {
+      // Moving between students while an item is open: the item page replaces the current entry,
+      // and Back still leads to this student's own list.
+      history.replaceState({ view: 'item', id: opts.itemId }, '');
+      renderItem(opts.itemId);
+    }
+    window.scrollTo(0, 0);
   } catch {
     alertBox(tc('failed'));
     if (button) { button.disabled = false; button.textContent = button.dataset.label; }
@@ -585,6 +615,7 @@ function renderTeacher() {
     oninput: (e) => { tState.q = e.target.value; fill(); } });
   search.value = tState.q;
   const count = h('span', { class: 'muted t-count' });
+  const browse = h('button', { type: 'button', class: 't-browse', onclick: (e) => { if (tOrder[0]) openAsStudent(tOrder[0], e.currentTarget); } }, tc('browse'));
   const cols = [
     { key: 'name', label: tc('colStudent'), val: (st) => st.name },
     { key: 'lab', label: tc('colLab'), val: (st) => st.lab ?? '' },
@@ -597,7 +628,9 @@ function renderTeacher() {
       c.en ? en('span', {}, c.label) : h('span', {}, c.label), c.sub ? h('small', {}, h('bdi', { dir: 'ltr' }, c.sub)) : null)))));
   const tbody = h('tbody');
   const cell = (st, c) => {
-    if (c.key === 'name') return h('th', { scope: 'row', class: 'sticky' }, openBtn(st), h('span', { class: 't-id' }, h('bdi', { dir: 'ltr' }, st.id)));
+    if (c.key === 'name') return h('th', { scope: 'row', class: 'sticky' }, h('div', { class: 't-namecell' },
+      h('div', {}, openBtn(st), h('span', { class: 't-id' }, h('bdi', { dir: 'ltr' }, st.id))),
+      h('button', { type: 'button', class: 't-view-btn', onclick: (e) => openAsStudent(st, e.currentTarget) }, tc('view'))));
     if (c.key === 'lab') return h('td', { class: 'num' }, st.lab ?? '');
     if (c.item) {
       const r = rec(st, c.item.id);
@@ -614,13 +647,15 @@ function renderTeacher() {
     const rows = STU
       .filter((st) => (!tState.lab || st.lab === tState.lab) && (!q || st.name.toLowerCase().includes(q) || st.id.includes(q)))
       .sort((a, b) => { const x = col.val(a), y = col.val(b); return (typeof x === 'string' ? x.localeCompare(y, 'ar') : x - y) * tState.dir; });
+    tOrder = rows;
+    browse.disabled = !rows.length;
     tbody.replaceChildren(...rows.map((st) => h('tr', {}, ...cols.map((c) => cell(st, c)))));
     count.textContent = tc('shown', rows.length, STU.length);
     thead.querySelectorAll('th').forEach((th, k) => th.setAttribute('aria-sort', k === cols.indexOf(col) ? (tState.dir > 0 ? 'ascending' : 'descending') : 'none'));
   }
   fill();
   const table = h('section', { class: 'card t-card' },
-    h('div', { class: 't-table-head' }, h('h2', {}, tc('tableT')), h('div', { class: 't-tools' }, search, count)),
+    h('div', { class: 't-table-head' }, h('h2', {}, tc('tableT')), h('div', { class: 't-tools' }, search, count, browse)),
     h('div', { class: 't-scroll' }, h('table', { class: 't-table' }, thead, tbody)));
 
   views.teacher.replaceChildren(hero, labBar, kpis, alerts,
