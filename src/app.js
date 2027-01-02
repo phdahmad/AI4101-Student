@@ -3,9 +3,9 @@
 import {
   ITERATIONS, normalizeId, normalizeToken, fromHex,
   deriveMaster, locatorOf, decryptBundle, unpackPayload,
-} from './crypto.js?v=13';
-import { createViewer } from './viewer.js?v=13';
-import { t, getLang, applyLang } from './i18n.js?v=13';
+} from './crypto.js?v=14';
+import { createViewer } from './viewer.js?v=14';
+import { t, getLang, applyLang } from './i18n.js?v=14';
 
 const IDLE_MS = 15 * 60 * 1000;
 const THEME_KEY = 'ai4101_portal_theme';
@@ -424,7 +424,7 @@ const studentTotal = (st) => {
   return outOf ? { earned, outOf, p: (earned / outOf) * 100 } : null;
 };
 const median = (xs) => { const s = [...xs].sort((a, b) => a - b), m = s.length >> 1; return s.length % 2 ? s[m] : (s[m - 1] + s[m]) / 2; };
-const tState = { q: '', lab: '', sort: 'name', dir: 1 };
+const tState = { q: '', lab: '', sort: 'name', dir: 1, practice: false };
 // The students in the order the dashboard table shows them (lab, search and sort applied):
 // Previous / Next on a student's page walk this list.
 let tOrder = [];
@@ -616,10 +616,21 @@ function renderTeacher() {
   search.value = tState.q;
   const count = h('span', { class: 'muted t-count' });
   const browse = h('button', { type: 'button', class: 't-browse', onclick: (e) => { if (tOrder[0]) openAsStudent(tOrder[0], e.currentTarget); } }, tc('browse'));
+  // Table columns: practice work (ungraded) only when asked for, and no item column that repeats its
+  // category column (the only item in the category, with max = weight = the category's weight).
+  const repeatsCategory = (i) => {
+    const c = T.categories.find((x) => x.key === i.category);
+    const inCat = pub.filter((x) => x.category === i.category && x.graded && x.weight);
+    return !!c && inCat.length === 1 && i.weight === c.weight && i.max === i.weight && cats.includes(c);
+  };
+  const tableItems = shown.filter((i) => (i.graded || tState.practice) && !repeatsCategory(i));
+  const practiceBox = pub.some((i) => !i.graded && shown.includes(i))
+    ? h('label', { class: 't-check' }, (() => { const cb = h('input', { type: 'checkbox', onchange: (e) => { tState.practice = e.target.checked; renderTeacher(); } }); cb.checked = tState.practice; return cb; })(), h('span', {}, tc('showPractice')))
+    : null;
   const cols = [
     { key: 'name', label: tc('colStudent'), val: (st) => st.name },
     { key: 'lab', label: tc('colLab'), val: (st) => st.lab ?? '' },
-    ...shown.map((i) => ({ key: 'i:' + i.id, label: i.title, en: true, sub: `/${fmt(i.max)}`, val: (st) => rec(st, i.id).score ?? -1, item: i })),
+    ...tableItems.map((i) => ({ key: 'i:' + i.id, label: i.title, en: true, sub: `/${fmt(i.max)}`, val: (st) => rec(st, i.id).score ?? -1, item: i })),
     ...cats.map((c) => ({ key: 'c:' + c.key, label: t('categories')[c.key] ?? c.label, sub: `/${fmt(c.weight)}`, val: (st) => st.categories.find((x) => x.key === c.key)?.earned ?? -1, cat: c })),
     { key: 'total', label: tc('colTotal'), sub: '%', val: (st) => studentTotal(st)?.p ?? -1 },
   ];
@@ -655,7 +666,7 @@ function renderTeacher() {
   }
   fill();
   const table = h('section', { class: 'card t-card' },
-    h('div', { class: 't-table-head' }, h('h2', {}, tc('tableT')), h('div', { class: 't-tools' }, search, count, browse)),
+    h('div', { class: 't-table-head' }, h('h2', {}, tc('tableT')), h('div', { class: 't-tools' }, search, practiceBox, count, browse)),
     h('div', { class: 't-scroll' }, h('table', { class: 't-table' }, thead, tbody)));
 
   views.teacher.replaceChildren(hero, labBar, kpis, alerts,
