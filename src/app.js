@@ -39,6 +39,10 @@ const svg = (d, cls = 'chev') => {
   return s;
 };
 const fmt = (n) => (Number.isInteger(n) ? String(n) : n.toFixed(2).replace(/0$/, ''));
+// A mark out of a maximum. Arabic reads right to left, so the student's mark comes first on the right: "19.5 من 20".
+const outOf = (a, b, cls) => (document.documentElement.lang === 'ar'
+  ? h('bdi', { class: cls, dir: 'rtl' }, `${fmt(a)} من ${fmt(b)}`)
+  : h('bdi', { class: cls, dir: 'ltr' }, `${fmt(a)} / ${fmt(b)}`));
 const fmtDate = (iso) => {
   const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(iso ?? '');
   return m ? `${Number(m[3])} ${t('months')[Number(m[2]) - 1]} ${m[1]}` : null;
@@ -274,7 +278,7 @@ function renderHome() {
   const rows = categories.map((c) => h('li', { class: 'marks-row' },
     h('span', { class: 'cat' }, t('categories')[c.key] ?? c.label, h('span', { class: 'weight' }, t('ofCourse', c.weight))),
     c.recorded
-      ? h('span', { class: 'val' }, h('bdi', { dir: 'ltr' }, `${fmt(c.earned)} / ${fmt(c.outOf)}`))
+      ? h('span', { class: 'val' }, outOf(c.earned, c.outOf))
       : h('span', { class: 'val none' }, t('notMarked'))));
   const marks = h('section', { class: 'card marks', 'aria-labelledby': 'marksTitle' },
     h('h2', { id: 'marksTitle' }, t('marksTitle')),
@@ -301,7 +305,7 @@ function itemCard(it) {
     chip(it.status),
     it.status === 'graded' && h('span', { class: 'item-score' },
       it.award && h('img', { class: 'seal-mini', src: blobUrl(it.award.seal), alt: awardTitle(it.award), title: awardTitle(it.award), width: 20, height: 20 }),
-      h('bdi', { dir: 'ltr' }, `${fmt(it.score)} / ${fmt(it.max)}`)));
+      outOf(it.score, it.max)));
   return h('li', {}, h('button', {
     type: 'button', class: 'item-btn', disabled: !open,
     onclick: () => { history.pushState({ view: 'item', id: it.id }, ''); renderItem(it.id); },
@@ -357,7 +361,7 @@ function renderItem(id) {
 
   if (it.status === 'graded') {
     const line = h('div', { class: 'score-line' },
-      h('bdi', { class: 'big', dir: 'ltr' }, `${fmt(it.score)} / ${fmt(it.max)}`),
+      outOf(it.score, it.max, 'big'),
       it.scaled != null && h('span', {}, t('scaled', fmt(it.scaled), fmt(it.weight))));
     if (it.award) {
       const a = it.award, cert = session.blobs[a.certificate];
@@ -579,7 +583,7 @@ function renderTeacher() {
       group(tc('openT'), 'open', openRows),
       group(tc('pendingT'), 'pending', byItem(pending, ({ st }) => h('li', {}, openBtn(st))), pending.length),
       group(tc('missingT'), 'missing', byItem(missing, ({ st }) => h('li', {}, openBtn(st))), missing.length),
-      group(tc('lowT'), 'low', low.map(({ st, tot }) => h('li', {}, openBtn(st), h('span', { class: 'muted' }, ' · ', h('bdi', { dir: 'ltr' }, `${fmt(tot.earned)} / ${fmt(tot.outOf)} · ${pct(tot.p)}`))))),
+      group(tc('lowT'), 'low', low.map(({ st, tot }) => h('li', {}, openBtn(st), h('span', { class: 'muted' }, ' · ', outOf(tot.earned, tot.outOf), ' · ', h('bdi', { dir: 'ltr' }, pct(tot.p)))))),
       group(tc('certT'), 'cert', byItem([...certs].sort(goldFirst), ({ st, level }) => h('li', {}, h('span', { class: `t-medal ${level}`, 'aria-hidden': 'true' }), openBtn(st))), certs.length)));
 
   const itemCards = shown.map((i) => {
@@ -648,7 +652,7 @@ function renderTeacher() {
       if (typeof r.score === 'number') return h('td', { class: `num${r.score / c.item.max < 0.5 ? ' lowv' : ''}` }, r.award ? h('span', { class: `t-medal ${r.award}`, 'aria-hidden': 'true' }) : null, h('bdi', { dir: 'ltr' }, fmt(r.score)));
       return h('td', { class: 'num' }, h('span', { class: `chip ${r.status}` }, t('status')[r.status] ?? r.status ?? '—'));
     }
-    if (c.cat) { const x = st.categories.find((y) => y.key === c.cat.key); return h('td', { class: 'num' }, x?.recorded ? h('bdi', { dir: 'ltr' }, `${fmt(x.earned)}/${fmt(x.outOf)}`) : '—'); }
+    if (c.cat) { const x = st.categories.find((y) => y.key === c.cat.key); return h('td', { class: 'num' }, x?.recorded ? outOf(x.earned, x.outOf) : '—'); }
     const tot = studentTotal(st);
     return h('td', { class: `num strong${tot && tot.p < 60 ? ' lowv' : ''}` }, tot ? h('bdi', { dir: 'ltr' }, pct(tot.p)) : '—');
   };
